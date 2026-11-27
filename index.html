@@ -182,7 +182,7 @@
        ##   2) Modelo 3D Estructura          (link Power BI)
        ##   3) Modelo 3D Arquitectura        (link Power BI)
        ##   4) Modelo 3D Instalaciones        (link Power BI)
-       ##   5) Fecha de última actualización (está al final, dentro del <script>)
+       ##   5) Fecha y revisión (se leen desde revision.json)
        #################################################################### -->
 
   <!-- Overlay Keypad PIN -->
@@ -237,7 +237,7 @@
       </div>
     </header>
 
-    <!-- Barra de última actualización (la fecha se cambia en el <script> del final) -->
+    <!-- Barra de última actualización (datos de revision.json) -->
     <div class="revision-bar">
       <div class="rev-row">
         <div class="rev-status">
@@ -246,7 +246,7 @@
         </div>
         <div class="rev-tags">
           <span class="rev-timeago" id="displayTimeAgo"></span>
-          <span class="rev-badge">Rev. 03</span>
+          <span class="rev-badge" id="displayRevision">Rev. 03</span>
         </div>
       </div>
       <div class="rev-updated">Actualizado el <span class="rev-date" id="displayDate">--</span></div>
@@ -331,18 +331,23 @@
   </div>
 
   <script>
-    lucide.createIcons();
+    if (window.lucide) lucide.createIcons();
 
-    // ####################################################################
-    // >>>>>>>>>>>>>>>>>>>>>>>  EDITAR AQUI  (5 de 5)  <<<<<<<<<<<<<<<<<<<<<
-    // FECHA DE ÚLTIMA ACTUALIZACIÓN
-    // Formato:  new Date(AÑO, MES, DÍA)
-    // ¡CUIDADO! El MES empieza en 0:
-    //   enero=0  febrero=1  marzo=2  abril=3  mayo=4  junio=5
-    //   julio=6  agosto=7  septiembre=8  octubre=9  noviembre=10  diciembre=11
-    // Ejemplo: 15 de octubre de 2026  →  new Date(2026, 9, 15)
-    // ####################################################################
-    const LAST_UPDATE_DATE = new Date(2026, 10, 19); // 19 de noviembre de 2026
+    const REVISION_INICIAL = { revision: 3, fecha: '2026-11-19' };
+
+    async function cargarRevision() {
+      try {
+        const respuesta = await fetch('./revision.json', { cache: 'no-store' });
+        if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+        const datos = await respuesta.json();
+        mostrarRevision(datos);
+      } catch (error) {
+        console.warn('No se pudo consultar la revisión. Se muestra la fecha de referencia.', error);
+        mostrarRevision(REVISION_INICIAL);
+        document.getElementById('displayTimeAgo').textContent = 'Sin conexión con el registro';
+        document.getElementById('displayTimeAgo').classList.remove('recent');
+      }
+    }
 
     // Devuelve "hoy", "ayer", "hace 5 días", "hace 1 semana", "hace 3 meses", etc.
     function tiempoRelativo(dias) {
@@ -361,23 +366,35 @@
       return a === 1 ? "hace 1 año" : `hace ${a} años`;
     }
 
-    function formatAndCalculateDate() {
-      const months = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-      const day = LAST_UPDATE_DATE.getDate();
-      const monthText = months[LAST_UPDATE_DATE.getMonth()];
-      const year = LAST_UPDATE_DATE.getFullYear();
-      document.getElementById('displayDate').textContent = `${day} de ${monthText} de ${year}`;
+    function mostrarRevision({ revision, fecha }) {
+      if (!Number.isSafeInteger(revision) || revision < 3 ||
+          typeof fecha !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+        throw new Error('Datos de revisión inválidos');
+      }
+      const fechaUTC = new Date(fecha + 'T00:00:00Z');
+      if (Number.isNaN(fechaUTC.getTime()) || fechaUTC.toISOString().slice(0, 10) !== fecha) {
+        throw new Error('Fecha de revisión inválida');
+      }
 
-      const today = new Date(); today.setHours(0,0,0,0);
-      const updateDateZero = new Date(LAST_UPDATE_DATE); updateDateZero.setHours(0,0,0,0);
-      const diffDays = Math.floor((today - updateDateZero) / (1000 * 60 * 60 * 24));
+      const zona = 'America/Argentina/Buenos_Aires';
+      const formatoDia = new Intl.DateTimeFormat('en', {
+        timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit'
+      });
+      const partes = Object.fromEntries(
+        formatoDia.formatToParts(new Date()).map(({ type, value }) => [type, value])
+      );
+      const hoyUTC = Date.UTC(Number(partes.year), Number(partes.month) - 1, Number(partes.day));
+      const dias = (hoyUTC - fechaUTC.getTime()) / 86400000;
 
+      document.getElementById('displayRevision').textContent =
+        'Rev. ' + String(revision).padStart(2, '0');
+      document.getElementById('displayDate').textContent =
+        new Intl.DateTimeFormat('es-AR', { dateStyle: 'long', timeZone: 'UTC' }).format(fechaUTC);
       const chip = document.getElementById('displayTimeAgo');
-      chip.textContent = tiempoRelativo(diffDays);
-      // Verde si la actualización es reciente (7 días o menos), gris si es más vieja
-      chip.classList.toggle('recent', diffDays <= 7);
+      chip.textContent = tiempoRelativo(dias);
+      chip.classList.toggle('recent', dias <= 7);
     }
-    formatAndCalculateDate();
+    cargarRevision();
 
     const PIN_SECRET = "1234";
     let inputPin = "";
